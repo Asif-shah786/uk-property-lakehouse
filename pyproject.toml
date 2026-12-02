@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ukpl"
+version = "0.1.0"
+description = "UK Property Lakehouse: HM Land Registry Price Paid Data on Databricks (Bronze, Silver, Gold)"
+readme = "README.md"
+requires-python = ">=3.10"
+# PySpark and Delta are provided by the Databricks runtime, so they are not runtime dependencies.
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+  "pyspark==4.0.1",
+  "delta-spark==4.0.0",
+  "pytest>=8",
+  "ruff>=0.6",
+]
+
+[project.scripts]
+ukpl-bronze = "ukpl.cli:bronze_main"
+ukpl-silver = "ukpl.cli:silver_main"
+ukpl-gold = "ukpl.cli:gold_main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["delta: needs Delta Lake jars (run in CI with UKPL_DELTA=1)"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

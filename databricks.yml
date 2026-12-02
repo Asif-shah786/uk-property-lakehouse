@@ -1,0 +1,38 @@
+# Databricks Asset Bundle: the whole pipeline (code + job) deployed as one versioned unit.
+#   databricks bundle validate
+#   databricks bundle deploy -t dev
+#   databricks bundle run ukpl_monthly -t dev
+bundle:
+  name: uk-property-lakehouse
+
+include:
+  - resources/*.yml
+
+artifacts:
+  ukpl_wheel:
+    type: whl
+    path: .
+    build: python -m build --wheel
+
+variables:
+  catalog:
+    description: Unity Catalog catalog that holds the tables
+    default: ukpl_dev
+  schema:
+    description: Schema (database) inside the catalog
+    default: property
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://adb-REPLACE-ME.azuredatabricks.net
+
+  prod:
+    mode: production
+    workspace:
+      host: https://adb-REPLACE-ME.azuredatabricks.net
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      catalog: ukpl_prod
