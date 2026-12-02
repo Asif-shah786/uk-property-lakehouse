@@ -1,0 +1,75 @@
+resources:
+  jobs:
+    ukpl_monthly:
+      name: ukpl-monthly-${bundle.target}
+      description: >
+        Monthly HM Land Registry Price Paid load: download -> Bronze -> Silver (CDC MERGE) -> Gold.
+      # Land Registry publishes on the 20th working day of each month, so run on the 2nd.
+      schedule:
+        quartz_cron_expression: "0 0 6 2 * ?"
+        timezone_id: Europe/London
+        pause_status: PAUSED # unpause in prod once a backfill has run
+      email_notifications:
+        on_failure: []
+      max_concurrent_runs: 1
+
+      environments:
+        - environment_key: default
+          spec:
+            client: "2"
+            dependencies:
+              - ../dist/*.whl
+
+      tasks:
+        - task_key: bronze_ingest
+          environment_key: default
+          python_wheel_task:
+            package_name: ukpl
+            entry_point: ukpl-bronze
+            parameters: ["--catalog", "${var.catalog}", "--schema", "${var.schema}", "--source", "monthly"]
+          max_retries: 2
+          min_retry_interval_millis: 600000
+
+        - task_key: silver_merge
+          depends_on: [{ task_key: bronze_ingest }]
+          environment_key: default
+          python_wheel_task:
+            package_name: ukpl
+            entry_point: ukpl-silver
+            parameters: ["--catalog", "${var.catalog}", "--schema", "${var.schema}"]
+
+        - task_key: gold_build
+          depends_on: [{ task_key: silver_merge }]
+          environment_key: default
+          python_wheel_task:
+            package_name: ukpl
+            entry_point: ukpl-gold
+            parameters: ["--catalog", "${var.catalog}", "--schema", "${var.schema}"]
+
+    ukpl_backfill_year:
+      name: ukpl-backfill-year-${bundle.target}
+      description: One-off load of a yearly file (run once per year you want, e.g. 2020-2025).
+      parameters:
+        - name: year
+          default: "2025"
+      environments:
+        - environment_key: default
+          spec:
+            client: "2"
+            dependencies:
+              - ../dist/*.whl
+      tasks:
+        - task_key: bronze_yearly
+          environment_key: default
+          python_wheel_task:
+            package_name: ukpl
+            entry_point: ukpl-bronze
+            parameters:
+              ["--catalog", "${var.catalog}", "--schema", "${var.schema}", "--source", "yearly", "--year", "{{job.parameters.year}}"]
+        - task_key: silver_merge
+          depends_on: [{ task_key: bronze_yearly }]
+          environment_key: default
+          python_wheel_task:
+            package_name: ukpl
+            entry_point: ukpl-silver
+            parameters: ["--catalog", "${var.catalog}", "--schema", "${var.schema}"]
