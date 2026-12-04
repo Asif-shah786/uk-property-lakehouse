@@ -23,6 +23,8 @@ dev = [
 ukpl-bronze = "ukpl.cli:bronze_main"
 ukpl-silver = "ukpl.cli:silver_main"
 ukpl-gold = "ukpl.cli:gold_main"
+ukpl-export = "ukpl.cli:export_main"
+ukpl-publish = "ukpl.cli:publish_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
