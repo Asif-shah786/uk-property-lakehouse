@@ -4,17 +4,21 @@ ukpl-bronze --catalog ukpl_dev --schema property --source monthly
 ukpl-bronze --catalog ukpl_dev --schema property --source yearly --year 2025
 ukpl-silver --catalog ukpl_dev --schema property
 ukpl-gold   --catalog ukpl_dev --schema property
+ukpl-export --catalog ukpl_dev --schema property
+ukpl-publish --secret-scope ukpl --secret-key vercel_deploy_hook
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+import os
+import urllib.request
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-from ukpl import bronze, gold, ingest, quality, schema, silver
+from ukpl import bronze, export, gold, ingest, quality, schema, silver
 
 log = logging.getLogger("ukpl")
 
@@ -40,6 +44,8 @@ def _tables(a: argparse.Namespace) -> dict[str, str]:
         "monthly": f"{fq}.gold_monthly_prices",
         "yoy": f"{fq}.gold_district_yoy",
         "new_build": f"{fq}.gold_new_build_premium",
+        "area_stats": f"{fq}.gold_area_stats",
+        "area_dim": f"{fq}.gold_area_dim",
     }
 
 
@@ -112,9 +118,62 @@ def gold_main() -> None:
         "monthly": gold.build_monthly_prices(fact),
         "yoy": gold.build_district_yoy(fact),
         "new_build": gold.build_new_build_premium(fact),
+        "area_stats": gold.build_area_stats(fact),
+        "area_dim": gold.build_area_dim(fact),
     }
     for key, df in outputs.items():
         df.write.format("delta").mode("overwrite").option("overwriteSchema", "true").saveAsTable(
             t[key]
         )
         log.warning("Gold: rebuilt %s", t[key])
+
+
+def export_main() -> None:
+    """Write the website's data files from Gold to a Volume (see ukpl/export.py)."""
+
+    def extra(p):
+        p.add_argument("--out", help="default: /Volumes/<catalog>/<schema>/web_export")
+
+    a = _args(extra)
+    spark = SparkSession.builder.getOrCreate()
+    t = _tables(a)
+    out = a.out or f"/Volumes/{a.catalog}/{a.schema}/web_export"
+    manifest = export.export(
+        spark.table(t["area_dim"]), spark.table(t["area_stats"]), spark.table(t["fact"]), out
+    )
+    log.warning(
+        "Export: run %s written to %s (%d sales files)",
+        manifest["run_id"],
+        out,
+        len(manifest["files"]["sales"]),
+    )
+
+
+def _secret(scope: str, key: str) -> str | None:
+    try:
+        from pyspark.dbutils import DBUtils  # only on Databricks
+
+        return DBUtils(SparkSession.builder.getOrCreate()).secrets.get(scope, key)
+    except Exception as exc:  # noqa: BLE001 - missing scope/key or not on Databricks
+        log.warning("Could not read secret %s/%s: %s", scope, key, exc)
+        return None
+
+
+def publish_main() -> None:
+    """Ask Vercel to rebuild the website, which pulls the new export from the Volume.
+
+    The deploy hook URL is a secret (anyone with it can trigger builds), so it is read from a
+    Databricks secret scope, or from VERCEL_DEPLOY_HOOK when run elsewhere.
+    """
+    p = argparse.ArgumentParser()
+    p.add_argument("--secret-scope", default="ukpl")
+    p.add_argument("--secret-key", default="vercel_deploy_hook")
+    a = p.parse_args()
+
+    hook = os.environ.get("VERCEL_DEPLOY_HOOK") or _secret(a.secret_scope, a.secret_key)
+    if not hook:
+        log.warning("No Vercel deploy hook configured: skipping website rebuild")
+        return
+    req = urllib.request.Request(hook, method="POST")
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        log.warning("Vercel deploy hook answered %s", resp.status)

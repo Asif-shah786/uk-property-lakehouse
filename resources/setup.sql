@@ -5,3 +5,5 @@ CREATE SCHEMA IF NOT EXISTS ukpl_dev.property
   COMMENT 'UK Property Lakehouse: HM Land Registry Price Paid Data';
 CREATE VOLUME IF NOT EXISTS ukpl_dev.property.landing
   COMMENT 'Raw downloads from price-paid-data.publicdata.landregistry.gov.uk';
+CREATE VOLUME IF NOT EXISTS ukpl_dev.property.web_export
+  COMMENT 'Files the public website build downloads (written by ukpl-export)';

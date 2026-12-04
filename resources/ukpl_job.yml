@@ -46,6 +46,22 @@ resources:
             entry_point: ukpl-gold
             parameters: ["--catalog", "${var.catalog}", "--schema", "${var.schema}"]
 
+        - task_key: web_export
+          depends_on: [{ task_key: gold_build }]
+          environment_key: default
+          python_wheel_task:
+            package_name: ukpl
+            entry_point: ukpl-export
+            parameters: ["--catalog", "${var.catalog}", "--schema", "${var.schema}"]
+
+        - task_key: web_publish
+          depends_on: [{ task_key: web_export }]
+          environment_key: default
+          python_wheel_task:
+            package_name: ukpl
+            entry_point: ukpl-publish
+            parameters: ["--secret-scope", "ukpl", "--secret-key", "vercel_deploy_hook"]
+
     ukpl_backfill_year:
       name: ukpl-backfill-year-${bundle.target}
       description: One-off load of a yearly file (run once per year you want, e.g. 2020-2025).
