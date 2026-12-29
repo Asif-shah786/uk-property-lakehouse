@@ -1,0 +1,24 @@
+{
+  "name": "pricepaid-web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "data": "node scripts/fetch-data.mjs && node scripts/build-data.mjs",
+    "dev": "next dev",
+    "build": "npm run data && next build",
+    "build:site": "next build",
+    "start": "npx serve out"
+  },
+  "dependencies": {
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5"
+  }
+}

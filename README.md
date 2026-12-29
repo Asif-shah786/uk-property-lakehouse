@@ -6,6 +6,8 @@ The interesting part is not loading the data once, it is **keeping it correct ev
 
 ![CI](https://github.com/Asif-shah786/uk-property-lakehouse/actions/workflows/ci.yml/badge.svg)
 
+**Live website:** [PricePaid](https://pricepaid.vercel.app), the public front end built from this pipeline's Gold layer (see [Website](#website)).
+
 ## Business questions answered
 
 1. How have house prices moved month by month in each district and property type?
@@ -26,6 +28,12 @@ flowchart LR
     F --> M[gold_monthly_prices]
     F --> Y[gold_district_yoy]
     F --> N[gold_new_build_premium]
+    F --> AS[gold_area_stats]
+    F --> AD[gold_area_dim]
+    AS --> X[/UC Volume<br/>web_export/]
+    AD --> X
+    F --> X
+    X -->|Files API, at build time| W[Website on Vercel]
 ```
 
 | Layer | Table | What it holds |
@@ -38,6 +46,9 @@ flowchart LR
 | Gold | `gold_monthly_prices` | Median and mean price by month × district × property type |
 | Gold | `gold_district_yoy` | Yearly median and year-on-year % change per district |
 | Gold | `gold_new_build_premium` | New-build vs existing-home median per district, year and type |
+| Gold | `gold_area_stats` | Sales count, quartiles and mean per area (country, county, council, postcode district) × year or rolling 12 months × property type × new-build, in one `GROUPING SETS` pass |
+| Gold | `gold_area_dim` | Every area with a display name and its parent council and county |
+| Export | `web_export` volume | Gzipped CSV + `latest.json` manifest that the website build downloads |
 
 ## How the monthly corrections work
 
@@ -94,10 +105,34 @@ databricks bundle run ukpl_backfill_year -t dev --params year=2025   # repeat pe
 databricks bundle run ukpl_monthly -t dev
 ```
 
+## Website
+
+`web/` is a Next.js static site, **PricePaid**, that puts the Gold layer in front of the public: sold prices for every street, price trends and rankings for every county, council area and postcode district, a fair-price check, and CSV downloads.
+
+How a monthly refresh reaches the site:
+
+1. `ukpl_monthly` runs Bronze → Silver → Gold as before, then `web_export` writes the website files to the `web_export` volume (manifest written last, so a build never sees half an export).
+2. `web_publish` calls a Vercel deploy hook (URL stored in the Databricks secret `ukpl/vercel_deploy_hook`).
+3. Vercel's build runs `web/scripts/fetch-data.mjs`, which downloads the export with the Databricks Files API, then `build-data.mjs`, which writes ~2,800 area pages and one JSON file per postcode sector for the street lookup. The export is cached between builds, so the site still builds if the workspace is stopped.
+
+Everything is generated at build time, so there is no server or database to pay for. Builds happen on Vercel because the street-level output is far larger than the 100 MB the Hobby plan accepts from a local upload.
+
+**Run the site locally** from a local pipeline run:
+
+```bash
+python scripts/run_local.py ~/data/pp-2024.csv ~/data/pp-2025.csv --out ~/data/web_export
+cd web && npm install
+UKPL_EXPORT_DIR=~/data/web_export npm run build && npx serve out
+```
+
+**Vercel project settings:** root directory `web`; environment variables `DATABRICKS_HOST`, `DATABRICKS_TOKEN` (a service principal or PAT with READ VOLUME on `web_export`), `UKPL_EXPORT_PATH=/Volumes/ukpl_prod/property/web_export`, `NEXT_PUBLIC_SITE_URL`.
+
 ## Repository layout
 
 ```
-src/ukpl/        ingest.py  bronze.py  quality.py  silver.py  gold.py  cli.py  schema.py
+src/ukpl/        ingest.py  bronze.py  quality.py  silver.py  gold.py  export.py  cli.py  schema.py
+scripts/         run_local.py: the whole pipeline on local Spark + Delta
+web/             the public website (Next.js, static export, Vercel)
 tests/           unit tests + a sample of the real file format
 resources/       Databricks job definitions + one-time SQL setup
 databricks.yml   Databricks Asset Bundle (dev/prod targets)
@@ -113,7 +148,7 @@ The reasons behind each choice, and the alternatives considered, are in [docs/de
 - [x] Bronze / Silver / Gold with monthly CDC MERGE and data-quality rejects
 - [x] Unit tests + GitHub Actions CI
 - [ ] Backfill 2020–2025 on Azure Databricks and record row counts and run times here
-- [ ] Dashboard (Databricks AI/BI) for Sheffield and Yorkshire
+- [x] Public website on Vercel, rebuilt from the Gold layer every month
 - [ ] Terraform for the Azure resources
 - [ ] Data freshness alert if a monthly release is missed
 

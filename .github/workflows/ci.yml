@@ -35,6 +35,44 @@ jobs:
           UKPL_DELTA: "1"
         run: pytest -v
 
+  website:
+    # Builds the site end to end from a small export made by the real pipeline code
+    # (tests/data/sample_monthly.csv -> Bronze -> Silver -> Gold -> export).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Make a sample export
+        run: |
+          pip install -e ".[dev]"
+          python scripts/run_local.py tests/data/sample_monthly.csv \
+            --out "$RUNNER_TEMP/web_export" --warehouse "$RUNNER_TEMP/warehouse"
+
+      - name: Type-check and build the website
+        working-directory: web
+        env:
+          UKPL_EXPORT_DIR: ${{ runner.temp }}/web_export
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build
+
   validate-bundle:
     # Runs only once the repo has Databricks secrets configured.
     needs: test
